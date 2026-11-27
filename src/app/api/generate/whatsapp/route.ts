@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
-import Anthropic from '@anthropic-ai/sdk'
 import type { Prospect } from '@/types/prospect'
 import type { LivePlaceData } from '@/types/google'
 import { buildRecapText } from '@/lib/handoff'
-import { resolveModel } from '@/lib/models'
+import { generateText } from '@/lib/claude'
 
 // Messaggio WhatsApp di primo contatto: molto più breve e diretto di una email.
 const SYSTEM_PROMPT = `Scrivi un breve messaggio WhatsApp di primo contatto B2B per conto di Fabio Delli, verso un'attività locale italiana.
@@ -25,34 +24,20 @@ Regole ferme:
 - Restituisci SOLO il messaggio, senza spiegazioni.`
 
 export async function POST(req: NextRequest) {
-  const { prospect, liveData }: {
+  const { prospect, liveData, model }: {
     prospect: Prospect
     liveData: LivePlaceData | null
+    model?: string
   } = await req.json()
 
   const recap = buildRecapText(prospect, liveData)
 
-  const client = new Anthropic()
-
   try {
-    const msg = await client.messages.create({
-      model: resolveModel('sonnet'),
-      max_tokens: 800,
+    const text = await generateText({
+      model,
       system: SYSTEM_PROMPT,
-      messages: [
-        {
-          role: 'user',
-          content: `Scrivi il messaggio WhatsApp per questo prospect:\n\n${recap}`,
-        },
-      ],
+      prompt: `Scrivi il messaggio WhatsApp per questo prospect:\n\n${recap}`,
     })
-
-    // Sonnet 5 usa thinking adattivo: prendi il testo dai blocchi 'text', non da content[0].
-    const text = msg.content
-      .filter(b => b.type === 'text')
-      .map(b => (b.type === 'text' ? b.text : ''))
-      .join('')
-      .trim()
     return NextResponse.json({ text })
   } catch (e: unknown) {
     return NextResponse.json(

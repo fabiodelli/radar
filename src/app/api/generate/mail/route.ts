@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
-import Anthropic from '@anthropic-ai/sdk'
 import type { Prospect } from '@/types/prospect'
 import type { LivePlaceData } from '@/types/google'
 import { buildRecapText } from '@/lib/handoff'
-import { resolveModel } from '@/lib/models'
+import { generateText } from '@/lib/claude'
 
 const SYSTEM_PROMPT = `Scrivi una email di outreach B2B a freddo per conto di Fabio Delli, rivolta a imprenditori locali italiani.
 
@@ -38,30 +37,13 @@ export async function POST(req: NextRequest) {
   } = await req.json()
 
   const recap = buildRecapText(prospect, liveData)
-  const modelId = resolveModel(model)
-
-  const client = new Anthropic()
 
   try {
-    const msg = await client.messages.create({
-      model: modelId,
-      max_tokens: 2000, // margine per il thinking adattivo di Sonnet 5 + testo completo
+    const text = await generateText({
+      model,
       system: SYSTEM_PROMPT,
-      messages: [
-        {
-          role: 'user',
-          content: `Scrivi l'email per questo prospect:\n\n${recap}`,
-        },
-      ],
+      prompt: `Scrivi l'email per questo prospect:\n\n${recap}`,
     })
-
-    // Sonnet 5 usa thinking adattivo: la risposta può iniziare con un blocco 'thinking'.
-    // Prendi il testo dai blocchi 'text', non da content[0].
-    const text = msg.content
-      .filter(b => b.type === 'text')
-      .map(b => (b.type === 'text' ? b.text : ''))
-      .join('')
-      .trim()
     return NextResponse.json({ text })
   } catch (e: unknown) {
     return NextResponse.json(

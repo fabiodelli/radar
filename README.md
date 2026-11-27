@@ -64,8 +64,8 @@ deterministico se l'API non risponde).
 Next.js 16 (App Router) · React 19 · TypeScript · Tailwind 4 · Supabase (Postgres)
 · Anthropic SDK · Vitest · deploy Vercel.
 
-Accesso protetto da un middleware con cookie di sessione (SHA-256 della password,
-mai la password in chiaro) — [`src/middleware.ts`](src/middleware.ts).
+Accesso protetto dal proxy Next.js con cookie di sessione (SHA-256 della password,
+mai la password in chiaro) — [`src/proxy.ts`](src/proxy.ts).
 
 ## Setup
 
@@ -94,6 +94,18 @@ obbligatoria — senza, l'app resta chiusa.
 | `npm run build` | build di produzione |
 | `npm test` | test della pipeline (Vitest) |
 | `npm run build:exe` | eseguibile desktop standalone (`dist-app/`) |
+
+### Eseguibile Windows (Radar.exe)
+
+1. `npm run build:exe` — build standalone + `dist-app/Radar.exe`. Copia dentro
+   `dist-app/` anche il `.env.local`, quindi va rifatto dopo ogni modifica al
+   codice **o alle chiavi**.
+2. `powershell -ExecutionPolicy Bypass -File tools\launcher\install-shortcut.ps1`
+   — crea/aggiorna la scorciatoia "Radar" sul desktop (solo la prima volta per PC).
+
+Doppio click → si apre una finestra console (da lasciare aperta) e Radar nel
+browser. Richiede Node.js installato sul PC. `dist-app/` non è versionata:
+contiene i segreti.
 
 ## Stato
 

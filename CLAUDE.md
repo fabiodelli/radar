@@ -21,7 +21,8 @@
 ## Stack
 - Next.js App Router + TypeScript + Tailwind CSS
 - Supabase (Postgres) — service role key solo server-side
-- Anthropic SDK: `claude-sonnet-5` per mail e mini-audit (Haiku selezionabile per la mail). Model id centralizzati in `src/lib/models.ts`.
+- Anthropic SDK: `claude-sonnet-5-5` di default per mail, WhatsApp e mini-audit; `claude-opus-5-5` (massima qualità) e `claude-haiku-5-5` (economico) selezionabili dalla scheda. Model id, effort e fallback centralizzati in `src/lib/models.ts`; unica chiamata API in `src/lib/claude.ts`.
+- Auth: `src/proxy.ts` (ex middleware, rinominato in Next 16).
 
 ## Struttura chiave
 - `src/lib/pipeline/` — moduli screening (places, site-fetcher, pagespeed, scorer, recommender)

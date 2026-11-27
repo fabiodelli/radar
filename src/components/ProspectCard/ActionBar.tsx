@@ -4,6 +4,7 @@ import { useState, useCallback } from 'react'
 import type { Prospect } from '@/types/prospect'
 import type { LivePlaceData } from '@/types/google'
 import { buildRecapText } from '@/lib/handoff'
+import { MODELS, DEFAULT_MODEL, isModelKey, type ModelKey } from '@/lib/models'
 
 // Numero in formato internazionale per wa.me (solo cifre, con prefisso 39).
 // Ritorna null se non c'è un numero italiano plausibile.
@@ -43,10 +44,12 @@ export function ActionBar({ prospect, liveData, hasUnsavedEdits = false }: Actio
   const [loadingAudit, setLoadingAudit] = useState(false)
   const [mailText, setMailText] = useState<string | null>(null)
   const [auditText, setAuditText] = useState<string | null>(null)
+  const [auditIsFallback, setAuditIsFallback] = useState(false)
   const [waText, setWaText] = useState<string | null>(null)
   const [loadingWa, setLoadingWa] = useState(false)
   const [copied, setCopied] = useState(false)
-  const [mailModel, setMailModel] = useState<'haiku' | 'sonnet'>('sonnet')
+  // Modello usato da tutte le generazioni (mail, WhatsApp, mini-audit)
+  const [model, setModel] = useState<ModelKey>(DEFAULT_MODEL)
 
   async function handleCopyRecap() {
     const text = buildRecapText(prospect, liveData)
@@ -62,7 +65,7 @@ export function ActionBar({ prospect, liveData, hasUnsavedEdits = false }: Actio
       const res = await fetch('/api/generate/mail', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prospect, liveData, model: mailModel }),
+        body: JSON.stringify({ prospect, liveData, model }),
       })
       const json = await res.json()
       if (json.error) throw new Error(json.error)
@@ -81,11 +84,12 @@ export function ActionBar({ prospect, liveData, hasUnsavedEdits = false }: Actio
       const res = await fetch('/api/generate/audit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prospect }),
+        body: JSON.stringify({ prospect, model }),
       })
       const json = await res.json()
       if (json.error) throw new Error(json.error)
       setAuditText(json.text)
+      setAuditIsFallback(Boolean(json.fallback))
     } catch (e) {
       alert('Errore generazione audit: ' + (e instanceof Error ? e.message : String(e)))
     } finally {
@@ -100,7 +104,7 @@ export function ActionBar({ prospect, liveData, hasUnsavedEdits = false }: Actio
       const res = await fetch('/api/generate/whatsapp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prospect, liveData }),
+        body: JSON.stringify({ prospect, liveData, model }),
       })
       const json = await res.json()
       if (json.error) throw new Error(json.error)
@@ -175,6 +179,21 @@ export function ActionBar({ prospect, liveData, hasUnsavedEdits = false }: Actio
         </p>
       )}
 
+      {/* Modello AI per tutte le generazioni */}
+      <label className="flex items-center gap-2 text-xs text-gray-600">
+        Modello AI
+        <select
+          value={model}
+          onChange={e => { if (isModelKey(e.target.value)) setModel(e.target.value) }}
+          title="Modello usato per mail, messaggio WhatsApp e mini-audit"
+          className="rounded-md border border-gray-300 bg-white px-2 py-1 text-xs font-medium text-gray-800 focus:outline-none cursor-pointer"
+        >
+          {(Object.keys(MODELS) as ModelKey[]).map(key => (
+            <option key={key} value={key}>{MODELS[key].label}</option>
+          ))}
+        </select>
+      </label>
+
       {/* Azioni principali */}
       <div className="flex flex-wrap gap-2">
         <button
@@ -184,24 +203,13 @@ export function ActionBar({ prospect, liveData, hasUnsavedEdits = false }: Actio
           {copied ? 'Copiato!' : 'Copia recap'}
         </button>
 
-        <div className="flex items-stretch rounded-md overflow-hidden border border-blue-600">
-          <button
-            onClick={handleGeneraMail}
-            disabled={loadingMail}
-            className="bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-          >
-            {loadingMail ? 'Generazione...' : 'Genera mail'}
-          </button>
-          <select
-            value={mailModel}
-            onChange={e => setMailModel(e.target.value as 'haiku' | 'sonnet')}
-            title="Modello per la scrittura della mail"
-            className="border-l border-blue-500 bg-blue-50 px-2 text-xs font-medium text-blue-800 focus:outline-none cursor-pointer"
-          >
-            <option value="sonnet">Sonnet (qualità)</option>
-            <option value="haiku">Haiku (economico)</option>
-          </select>
-        </div>
+        <button
+          onClick={handleGeneraMail}
+          disabled={loadingMail}
+          className="rounded-md border border-blue-600 bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+        >
+          {loadingMail ? 'Generazione...' : 'Genera mail'}
+        </button>
 
         <button
           onClick={handleGeneraAudit}
@@ -284,7 +292,12 @@ export function ActionBar({ prospect, liveData, hasUnsavedEdits = false }: Actio
       {auditText && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
           <div className="flex items-center justify-between mb-2">
-            <h4 className="text-sm font-semibold text-amber-900">Mini-audit</h4>
+            <h4 className="text-sm font-semibold text-amber-900">
+              Mini-audit
+              {auditIsFallback && (
+                <span className="ml-2 text-xs font-normal text-amber-700">(versione base: AI non disponibile)</span>
+              )}
+            </h4>
             <button
               onClick={() => navigator.clipboard.writeText(auditText)}
               className="text-xs text-amber-600 hover:underline"

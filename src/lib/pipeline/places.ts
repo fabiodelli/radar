@@ -33,7 +33,7 @@ export async function searchPlaces(
 
   for (let page = 0; page < MAX_PAGES; page++) {
     const url = pageToken
-      ? `${PLACES_BASE}/textsearch/json?pagetoken=${pageToken}&key=${apiKey()}`
+      ? `${PLACES_BASE}/textsearch/json?pagetoken=${encodeURIComponent(pageToken)}&key=${apiKey()}`
       : `${PLACES_BASE}/textsearch/json?query=${query}&language=it&region=it&key=${apiKey()}`
 
     const res = await fetch(url, { signal: AbortSignal.timeout(10000) })
@@ -75,7 +75,7 @@ export async function getPlaceDetails(placeId: string): Promise<LivePlaceData> {
     'url',
   ].join(',')
 
-  const url = `${PLACES_BASE}/details/json?place_id=${placeId}&fields=${fields}&language=it&key=${apiKey()}`
+  const url = `${PLACES_BASE}/details/json?place_id=${encodeURIComponent(placeId)}&fields=${fields}&language=it&key=${apiKey()}`
   const res = await fetch(url, { signal: AbortSignal.timeout(10000) })
   const json = await res.json()
 
