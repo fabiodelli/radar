@@ -1,4 +1,5 @@
 import type { Signals } from '@/types/prospect'
+import { siteLink } from '@/lib/site-link'
 
 function Row({ label, value, highlight }: { label: string; value: React.ReactNode; highlight?: boolean }) {
   return (
@@ -25,6 +26,8 @@ interface SignalsDossierProps {
 export function SignalsDossier({ signals: s, websiteUrl, screenshotUrl }: SignalsDossierProps) {
   const year = s.copyright_year ?? (s.last_content_date ? parseInt(s.last_content_date) : null)
   const isOld = year ? (new Date().getFullYear() - year) >= 3 : false
+  const href = siteLink(websiteUrl, s)
+  const fromWebSearch = s.website_source === 'ricerca_web'
 
   return (
     <div className="rounded-lg border border-gray-200 bg-white overflow-hidden">
@@ -34,7 +37,7 @@ export function SignalsDossier({ signals: s, websiteUrl, screenshotUrl }: Signal
 
       {/* Screenshot del sito (memoria visiva) */}
       {s.has_website && screenshotUrl && (
-        <a href={websiteUrl ?? '#'} target="_blank" rel="noopener noreferrer" className="block border-b border-gray-100">
+        <a href={href ?? '#'} target="_blank" rel="noopener noreferrer" className="block border-b border-gray-100">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={screenshotUrl}
@@ -67,15 +70,49 @@ export function SignalsDossier({ signals: s, websiteUrl, screenshotUrl }: Signal
                     }
                   />
                 )}
+                {s.site_candidates && s.site_candidates.length > 0 && (
+                  <Row
+                    label="Possibili siti"
+                    value={
+                      <span className="space-y-0.5">
+                        <span className="block text-xs text-gray-500">Trovati con ricerca web ma non verificati: controlla a mano</span>
+                        {s.site_candidates.map(u => (
+                          <a key={u} href={u} target="_blank" rel="noopener noreferrer" className="block text-blue-600 hover:underline text-xs">{u}</a>
+                        ))}
+                      </span>
+                    }
+                  />
+                )}
               </>
             ) : (
               <>
                 <Row label="URL" value={
-                  websiteUrl
-                    ? <a href={websiteUrl} target="_blank" rel="noopener noreferrer" className="text-blue-700 hover:underline">{websiteUrl}</a>
+                  href
+                    ? (
+                      <span>
+                        <a href={href} target="_blank" rel="noopener noreferrer" className="text-blue-700 hover:underline">{href}</a>
+                        {fromWebSearch && (
+                          <span className="block text-xs text-orange-700">
+                            Trovato con ricerca web: non è collegato alla scheda Google
+                            {s.website_match === 'telefono' ? ' (verificato dal telefono)' : ' (verificato da nome e comune)'}
+                          </span>
+                        )}
+                      </span>
+                    )
                     : '—'
-                } />
-                <Row label="HTTPS" value={<Bool v={s.https} />} highlight={s.https === false} />
+                } highlight={fromWebSearch} />
+                <Row
+                  label="HTTPS"
+                  value={
+                    <span>
+                      <Bool v={s.https} />
+                      {s.https === false && s.https_issue && (
+                        <span className="ml-2 text-xs text-red-600">{s.https_issue}: il browser avvisa i visitatori</span>
+                      )}
+                    </span>
+                  }
+                  highlight={s.https === false}
+                />
                 <Row label="Mobile-friendly (viewport)" value={<Bool v={s.mobile_viewport} />} highlight={s.mobile_viewport === false} />
                 <Row label="Anno ultimo contenuto" value={year ? <span className={isOld ? 'text-orange-600 font-semibold' : ''}>{year}{isOld ? ' (datato)' : ''}</span> : '—'} highlight={isOld} />
                 <Row label="Tech stack" value={s.tech_stack?.length ? s.tech_stack.join(', ') : '—'} />

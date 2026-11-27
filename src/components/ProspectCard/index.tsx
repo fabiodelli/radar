@@ -9,6 +9,7 @@ import { EditableFields } from './EditableFields'
 import { ActionBar } from './ActionBar'
 import { WeaknessBar } from '../WeaknessBar'
 import { StatoBadge } from '../StatoBadge'
+import { siteLink } from '@/lib/site-link'
 
 interface ProspectCardProps {
   prospect: Prospect
@@ -35,7 +36,11 @@ export function ProspectCard({ prospect: initialProspect }: ProspectCardProps) {
       {/* Header */}
       <div className="flex items-start justify-between gap-4">
         <div className="flex-1">
-          <LiveIdentity placeId={prospect.place_id} onLoad={handleLiveLoad} />
+          <LiveIdentity
+            placeId={prospect.place_id}
+            onLoad={handleLiveLoad}
+            siteHref={siteLink(prospect.website_url, prospect.signals)}
+          />
         </div>
         <div className="flex flex-col items-end gap-2 shrink-0">
           <StatoBadge stato={prospect.stato} />

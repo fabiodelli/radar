@@ -23,6 +23,14 @@ export function buildProvenanceList(
     }
   }
 
+  // Sito e social trovati con ricerca web (non da Google Places)
+  if (signals.website_source === 'ricerca_web' && websiteUrl) {
+    const match = signals.website_match === 'telefono' ? 'telefono' : 'nome e comune'
+    entries.push(prov('website_url', `ricerca web (Claude), verificato sul sito: ${match}`))
+  }
+  if (signals.social_fb) entries.push(prov('social_fb', 'ricerca web (Claude)'))
+  if (signals.social_ig) entries.push(prov('social_ig', 'ricerca web (Claude)'))
+
   if ('psi_performance' in signals) entries.push(prov('psi_performance', 'PageSpeed Insights API'))
   if ('psi_seo' in signals) entries.push(prov('psi_seo', 'PageSpeed Insights API'))
   if ('psi_mobile_usability' in signals) entries.push(prov('psi_mobile_usability', 'PageSpeed Insights API'))

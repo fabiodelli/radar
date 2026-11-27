@@ -5,6 +5,7 @@ export interface ScreeningQuery {
   comuni: string[]
   threshold?: number // weakness score minimo per includere, default 2
   includePageSpeed?: boolean // se true esegue PageSpeed per ogni sito (più lento/costoso)
+  includeWebSearch?: boolean // se true cerca sul web sito/social di chi non ha il sito su Google (default true)
 }
 
 export interface ScreeningRun {

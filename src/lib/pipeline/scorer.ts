@@ -17,6 +17,9 @@ export function computeWeaknessScore(
     // Solo social (nessun sito proprio): +2
     if (signals.social_only) score += 2
 
+    // Sito esistente ma NON collegato alla scheda Google (trovato solo con ricerca web): +1
+    if (signals.website_source === 'ricerca_web') score += 1
+
     // Sito senza HTTPS: +2
     if (signals.has_website && signals.https === false) score += 2
 

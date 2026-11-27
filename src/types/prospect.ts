@@ -32,6 +32,12 @@ export interface Signals {
   // Website analysis
   has_website: boolean
   https: boolean | null
+  https_issue: string | null       // motivo per cui HTTPS non funziona (certificato scaduto, ecc.)
+  site_url: string | null          // URL che ha risposto davvero: quella da aprire dalla scheda
+  // Da dove viene il sito: scheda Google oppure ricerca web (= sito NON collegato alla scheda Google)
+  website_source: 'google' | 'ricerca_web'
+  website_match: 'telefono' | 'nome_e_comune' | null // riscontro usato per accettare un sito da ricerca web
+  site_candidates: string[]        // siti trovati dalla ricerca ma non verificati: da controllare a mano
   mobile_viewport: boolean | null
   copyright_year: number | null
   tech_stack: string[]

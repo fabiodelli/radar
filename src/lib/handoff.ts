@@ -25,11 +25,21 @@ export function buildRecapText(prospect: Prospect, live: LivePlaceData | null): 
   lines.push('**Presenza web:**')
   const s = prospect.signals
   if (!s.has_website) {
-    lines.push('- Nessun sito web trovato')
+    // site_candidates è valorizzato (anche vuoto) solo se la ricerca web è stata fatta
+    lines.push(s.site_candidates !== undefined
+      ? '- Nessun sito web trovato (né sulla scheda Google né con ricerca web)'
+      : '- Nessun sito web sulla scheda Google')
     if (s.social_only) lines.push('- Ha presenza social (FB/IG)')
   } else {
     lines.push(`- Sito: ${prospect.website_url ?? '—'} (${prospect.website_status ?? '?'})`)
-    if (s.https === false) lines.push('- SENZA HTTPS (sito non sicuro)')
+    if (s.website_source === 'ricerca_web') {
+      lines.push('- Il sito NON è collegato alla scheda Google (trovato solo con ricerca web): chi li cerca su Google Maps non lo vede')
+    }
+    if (s.https === false) {
+      lines.push(s.https_issue?.startsWith('certificato')
+        ? `- HTTPS non valido (${s.https_issue}): il browser mostra un avviso di sicurezza ai visitatori`
+        : '- SENZA HTTPS (sito non sicuro)')
+    }
     if (s.mobile_viewport === false) lines.push('- Non ottimizzato per smartphone')
     if (s.copyright_year) lines.push(`- Copyright/data contenuto: ${s.copyright_year}`)
     if (s.tech_stack?.length) lines.push(`- Tech: ${s.tech_stack.join(', ')}`)
@@ -102,11 +112,16 @@ export function buildMiniAudit(prospect: Prospect): string {
   if (!s.has_website) {
     items.push('Nessun sito web: l\'attività non è trovabile su Google dai potenziali clienti')
   } else {
+    if (s.website_source === 'ricerca_web') {
+      items.push('Il sito non è collegato alla scheda Google dell\'attività: chi la trova su Google Maps non vede il link al sito')
+    }
     if (s.mobile_viewport === false) {
       items.push('Il sito non è ottimizzato per smartphone — dove avvengono la maggior parte delle ricerche locali')
     }
     if (s.https === false) {
-      items.push('Il sito non è sicuro (manca HTTPS): i browser mostrano avvisi che allontanano i visitatori')
+      items.push(s.https_issue?.startsWith('certificato')
+        ? `Il certificato di sicurezza del sito non è valido (${s.https_issue}): il browser mostra un avviso a chi lo apre e molti visitatori si fermano lì`
+        : 'Il sito non è sicuro (manca HTTPS): i browser mostrano avvisi che allontanano i visitatori')
     }
     const year = s.copyright_year ?? (s.last_content_date ? parseInt(s.last_content_date) : null)
     if (year && (new Date().getFullYear() - year) >= 3) {

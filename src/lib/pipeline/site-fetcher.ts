@@ -216,19 +216,46 @@ export function detectLanguages($: cheerio.CheerioAPI, pageUrl: string): string[
 
 // --- Fetch ---
 
-async function fetchPage(url: string): Promise<{ html: string; finalUrl: string } | null> {
+type FetchedPage = { html: string; finalUrl: string }
+
+// Come fetchPage, ma restituisce anche il codice d'errore di rete/TLS (es. CERT_HAS_EXPIRED).
+async function fetchPageDetailed(url: string): Promise<{ page: FetchedPage | null; errorCode: string | null }> {
   try {
     const res = await fetch(url, {
       signal: AbortSignal.timeout(TIMEOUT_MS),
       headers: FETCH_HEADERS,
       redirect: 'follow',
     })
-    if (!res.ok) return null
+    if (!res.ok) return { page: null, errorCode: `HTTP_${res.status}` }
     const ct = res.headers.get('content-type') ?? ''
-    if (!ct.includes('text/html')) return null
-    return { html: await res.text(), finalUrl: res.url || url }
-  } catch {
-    return null
+    if (!ct.includes('text/html')) return { page: null, errorCode: 'NOT_HTML' }
+    return { page: { html: await res.text(), finalUrl: res.url || url }, errorCode: null }
+  } catch (e) {
+    const cause = (e as { cause?: { code?: string } }).cause
+    return { page: null, errorCode: cause?.code ?? (e instanceof Error ? e.name : null) }
+  }
+}
+
+async function fetchPage(url: string): Promise<FetchedPage | null> {
+  return (await fetchPageDetailed(url)).page
+}
+
+// Traduce l'errore HTTPS in un motivo comprensibile (è anche un argomento di vendita:
+// con un certificato non valido il browser mostra un avviso a ogni visitatore).
+export function describeHttpsIssue(code: string | null): string {
+  switch (code) {
+    case 'CERT_HAS_EXPIRED':
+      return 'certificato scaduto'
+    case 'ERR_TLS_CERT_ALTNAME_INVALID':
+      return 'certificato intestato a un altro dominio'
+    case 'DEPTH_ZERO_SELF_SIGNED_CERT':
+    case 'SELF_SIGNED_CERT_IN_CHAIN':
+      return 'certificato autofirmato'
+    case 'UNABLE_TO_VERIFY_LEAF_SIGNATURE':
+    case 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY':
+      return 'certificato incompleto o non verificabile'
+    default:
+      return 'HTTPS non disponibile'
   }
 }
 
@@ -249,13 +276,17 @@ export async function fetchSiteSignals(websiteUrl: string): Promise<Partial<Sign
   // 1. Home: prova SEMPRE prima HTTPS (molti siti servono http 200 senza redirect pur
   //    avendo https), poi http. Rispetta l'eventuale path dichiarato da Places.
   const homePaths = [...new Set([baseUrl.pathname + baseUrl.search, '/'])]
-  let home: { html: string; finalUrl: string } | null = null
+  let home: FetchedPage | null = null
   let https: boolean | null = null
+  let httpsErrorCode: string | null = null
   for (const scheme of ['https', 'http'] as const) {
     for (const path of homePaths) {
-      home = await fetchPage(`${scheme}://${baseUrl.host}${path}`)
+      const res = await fetchPageDetailed(`${scheme}://${baseUrl.host}${path}`)
+      home = res.page
+      if (scheme === 'https' && !home && !httpsErrorCode) httpsErrorCode = res.errorCode
       if (home) {
-        https = scheme === 'https'
+        // Un http che reindirizza a https conta come https funzionante.
+        https = scheme === 'https' || home.finalUrl.startsWith('https://')
         break
       }
     }
@@ -480,6 +511,10 @@ export async function fetchSiteSignals(websiteUrl: string): Promise<Partial<Sign
   return {
     has_website:       true,
     https,
+    https_issue:       https === false ? describeHttpsIssue(httpsErrorCode) : null,
+    // URL che ha risposto davvero: è quella da aprire dalla scheda (evita l'avviso del
+    // browser quando Google dichiara https ma il certificato non è valido, o viceversa).
+    site_url:          home.finalUrl,
     mobile_viewport,
     copyright_year,
     tech_stack,
@@ -517,50 +552,92 @@ export function classifyEmails(emails: string[]): {
   }
 }
 
-// Cerca presenza social quando non c'è sito (best-effort, fallback silenzioso).
-// Usa la ricerca HTML di DuckDuckGo per trovare una pagina FB/IG dell'attività.
-export async function findSocialPresence(
-  businessName: string,
-  comune?: string
-): Promise<{
-  social_only: boolean
-  social_fb: string | null
-  social_ig: string | null
-}> {
-  const empty = { social_only: false, social_fb: null, social_ig: null }
-  const q = `${businessName} ${comune ?? ''}`.trim()
-  if (!q) return empty
+// --- Verifica che un sito trovato con la ricerca web sia davvero dell'attività ---
+// Serve per i siti trovati fuori da Google Places: omonimie e domini indovinati sono
+// frequenti (es. "Dental Si" a Camaiore vs DentalSì a Marcianise), quindi si accetta
+// un sito solo con un riscontro oggettivo sulle sue pagine.
 
-  async function search(domain: string): Promise<string | null> {
-    try {
-      const url = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(`site:${domain} ${q}`)}`
-      const res = await fetch(url, {
-        signal: AbortSignal.timeout(6000),
-        headers: FETCH_HEADERS,
-      })
-      if (!res.ok) return null
-      const html = await res.text()
-      const $ = cheerio.load(html)
-      let found: string | null = null
-      $('a.result__a, a[href]').each((_, el) => {
-        if (found) return
-        let href = $(el).attr('href') ?? ''
-        // DuckDuckGo incapsula i link: estrai uddg= se presente
-        const m = href.match(/[?&]uddg=([^&]+)/)
-        if (m) href = decodeURIComponent(m[1])
-        if (href.includes(domain)) found = href
-      })
-      return found
-    } catch {
-      return null
-    }
-  }
+export interface BusinessIdentity {
+  name: string
+  comune: string
+  phones: string[] // telefoni da Google (usati solo per il confronto, mai persistiti)
+}
 
-  const [fb, ig] = await Promise.all([search('facebook.com'), search('instagram.com')])
-  const hasSocial = !!(fb || ig)
-  return {
-    social_only: hasSocial, // chiamata solo quando non c'è sito → social = unica presenza
-    social_fb:   fb,
-    social_ig:   ig,
+// Parole generiche che non identificano l'attività (categoria, forma societaria, titoli).
+const NAME_STOPWORDS = new Set([
+  'studio', 'studi', 'dentistico', 'dentistica', 'dentista', 'dentisti', 'odontoiatrico', 'odontoiatrica',
+  'odontoiatria', 'odontoiatri', 'medico', 'medica', 'medici', 'medicina', 'estetica', 'centro', 'clinica',
+  'autofficina', 'officina', 'carrozzeria', 'autocarrozzeria', 'elettrauto', 'meccanica', 'autoriparazioni',
+  'gomme', 'gommista', 'service', 'servizi', 'garage', 'multimarche', 'diesel', 'auto', 'moto',
+  'marmi', 'marmo', 'pietre', 'ristorante', 'pizzeria', 'hotel', 'albergo', 'negozio', 'bottega',
+  'dott', 'dottssa', 'dottor', 'dottore', 'dottoressa', 'dott.ssa', 'specializzata', 'specializzato',
+  'srl', 'srls', 'snc', 'sas', 'spa', 'ditta', 'figli', 'flli', 'fratelli', 'associato', 'associati',
+  'della', 'delle', 'dello', 'degli', 'adulti', 'bambini', 'digitale', 'fornitore', 'versilia', 'lido',
+])
+
+function normText(s: string): string {
+  return s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/['’`]/g, '')
+}
+
+// Parole distintive del nome (cognomi, nomi di fantasia), escluse quelle del comune.
+export function distinctiveNameTokens(name: string, comune: string): string[] {
+  const comuneTokens = new Set(normText(comune).split(/[^a-z0-9]+/))
+  const all = normText(name)
+    .split(/[^a-z0-9]+/)
+    .filter(t => !NAME_STOPWORDS.has(t) && !comuneTokens.has(t) && !/^\d+$/.test(t))
+  const long = all.filter(t => t.length >= 4)
+  return [...new Set(long.length ? long : all.filter(t => t.length >= 3))].slice(0, 3)
+}
+
+// Regex che trova le cifre del telefono anche con separatori (spazi, punti, trattini, +39).
+function phonePattern(raw: string): RegExp | null {
+  const national = raw.replace(/\D/g, '').replace(/^(?:0039|39)(?=\d{9,})/, '')
+  if (national.length < 8) return null
+  return new RegExp(national.split('').join('[\\s.\\-/()]{0,2}'))
+}
+
+// Riscontro oggettivo tra il contenuto del sito e l'attività:
+// - 'telefono': il numero Google compare sul sito (prova forte);
+// - 'nome_e_comune': tutte le parole distintive del nome E il comune compaiono nel testo.
+export function matchesBusiness(html: string, id: BusinessIdentity): 'telefono' | 'nome_e_comune' | null {
+  for (const p of id.phones) {
+    const re = phonePattern(p)
+    if (re && re.test(html)) return 'telefono'
   }
+  const text = normText(html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' '))
+  const tokens = distinctiveNameTokens(id.name, id.comune)
+  if (tokens.length > 0 && text.includes(normText(id.comune)) && tokens.every(t => text.includes(t))) {
+    return 'nome_e_comune'
+  }
+  return null
+}
+
+// Scarica home + pagine contatti del candidato e verifica che appartenga all'attività.
+export async function verifySiteOwnership(
+  candidateUrl: string,
+  id: BusinessIdentity,
+): Promise<{ verified: boolean; reason: 'telefono' | 'nome_e_comune' | null; url: string | null }> {
+  const base = normalizeWebsiteUrl(candidateUrl)
+  if (!base) return { verified: false, reason: null, url: null }
+
+  let home: FetchedPage | null = null
+  for (const scheme of ['https', 'http'] as const) {
+    home = await fetchPage(`${scheme}://${base.host}${base.pathname}${base.search}`)
+    if (home) break
+  }
+  if (!home) return { verified: false, reason: null, url: null }
+
+  let reason = matchesBusiness(home.html, id)
+  if (!reason) {
+    // Telefono e indirizzo stanno quasi sempre nella pagina contatti.
+    const contacts = scoreInternalLinks(cheerio.load(home.html), home.finalUrl)
+      .filter(l => l.isContact)
+      .slice(0, 2)
+      .map(l => l.url)
+    if (contacts.length === 0) contacts.push(new URL('/contatti', home.finalUrl).toString())
+    const pages = await Promise.all(contacts.map(fetchPage))
+    const extra = pages.filter((p): p is FetchedPage => p !== null).map(p => p.html).join(' ')
+    if (extra) reason = matchesBusiness(`${home.html} ${extra}`, id)
+  }
+  return { verified: reason !== null, reason, url: home.finalUrl }
 }

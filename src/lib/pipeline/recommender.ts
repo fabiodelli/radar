@@ -45,11 +45,18 @@ export function generateAngolo(signals: Partial<Signals>, categoria: string, rev
   // Regola di qualità: ogni angolo scatta SOLO su fatti verificati (mai su null/undefined).
   // Un'affermazione sbagliata nella mail brucia il lead.
   if (signals.has_website) {
+    if (signals.website_source === 'ricerca_web') {
+      angles.push('il sito esiste ma non è collegato alla scheda Google: chi li cerca su Google Maps non lo trova')
+    }
     if (signals.mobile_viewport === false) {
       angles.push('il sito non funziona bene da telefono, dove guarda la maggior parte dei clienti oggi')
     }
     if (signals.https === false) {
-      angles.push('il sito non è sicuro (niente HTTPS): i browser moderni mostrano un avviso ai visitatori')
+      angles.push(
+        signals.https_issue?.startsWith('certificato')
+          ? `il browser mostra un avviso di sicurezza a chi apre il sito (${signals.https_issue}): molti visitatori si fermano lì`
+          : 'il sito non è sicuro (niente HTTPS): i browser moderni mostrano un avviso ai visitatori',
+      )
     }
     const year = signals.copyright_year ?? (signals.last_content_date ? parseInt(signals.last_content_date) : null)
     if (year && (new Date().getFullYear() - year) >= 3) {

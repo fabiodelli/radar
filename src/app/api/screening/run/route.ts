@@ -1,6 +1,8 @@
 import { NextRequest } from 'next/server'
 import { searchPlaces, getPlaceDetails } from '@/lib/pipeline/places'
-import { fetchSiteSignals, classifyEmails, findSocialPresence } from '@/lib/pipeline/site-fetcher'
+import { fetchSiteSignals, classifyEmails, verifySiteOwnership } from '@/lib/pipeline/site-fetcher'
+import { findOnlinePresence } from '@/lib/pipeline/site-finder'
+import type { Signals } from '@/types/prospect'
 import { fetchPageSpeed } from '@/lib/pipeline/pagespeed'
 import { computeWeaknessScore, computeWebsiteStatus } from '@/lib/pipeline/scorer'
 import { recommendChannel, classifyEmailType, generateAngolo } from '@/lib/pipeline/recommender'
@@ -46,7 +48,7 @@ function buildScreenshotUrl(websiteUrl: string): string {
 
 export async function POST(req: NextRequest) {
   const body: ScreeningQuery = await req.json()
-  const { categorie, comuni, threshold = 2, includePageSpeed = false } = body
+  const { categorie, comuni, threshold = 2, includePageSpeed = false, includeWebSearch = true } = body
 
   if (!categorie?.length || !comuni?.length) {
     return new Response('categorie e comuni richiesti', { status: 400 })
@@ -133,23 +135,68 @@ export async function POST(req: NextRequest) {
           // e per le recensioni (usate a runtime per score/angolo, MAI persistite).
           let websiteUrl: string | undefined
           let reviewText = ''
+          let googlePhones: string[] = [] // solo per verificare i siti trovati con la ricerca, mai persistiti
+          let detailsOk = false
           try {
             const details = await getPlaceDetails(place.place_id)
             websiteUrl = details.website ?? undefined
             reviewText = (details.reviews ?? []).map(r => r.text).join(' \n ')
+            googlePhones = [details.phone, details.phone_intl].filter((p): p is string => !!p)
+            detailsOk = true
             apiCalls += 1
           } catch {
             // Place Details fallita: procedi senza website/recensioni
           }
 
           // Fetch sito
-          let signals: Awaited<ReturnType<typeof fetchSiteSignals>> = { has_website: false }
+          let signals: Partial<Signals>
           if (websiteUrl) {
-            signals = await fetchSiteSignals(websiteUrl)
+            signals = { ...(await fetchSiteSignals(websiteUrl)), website_source: 'google' }
           } else {
             signals = { has_website: false, social_only: false, social_fb: null, social_ig: null, directory_listing: null }
-            const social = await findSocialPresence(place.name, comune)
-            signals = { ...signals, ...social }
+
+            // Nessun sito sulla scheda Google: spesso il sito esiste ma non è collegato.
+            // Lo cerchiamo sul web e lo accettiamo solo se verificato sulle sue pagine.
+            if (includeWebSearch && detailsOk) {
+              try {
+                const presence = await findOnlinePresence({ name: place.name, comune, categoria })
+                apiCalls += 1 + presence.searches
+                const identity = { name: place.name, comune, phones: googlePhones }
+
+                let found: { url: string; reason: Signals['website_match'] } | null = null
+                const unverified: string[] = []
+                for (const candidate of presence.websites) {
+                  if (cancelled) break
+                  const v = await verifySiteOwnership(candidate, identity)
+                  if (v.verified && v.url) {
+                    found = { url: v.url, reason: v.reason }
+                    break
+                  }
+                  if (v.url) unverified.push(v.url) // raggiungibile ma senza riscontro: lo segnaliamo
+                }
+
+                const social = { social_fb: presence.facebook, social_ig: presence.instagram }
+                if (found) {
+                  websiteUrl = found.url
+                  signals = {
+                    ...(await fetchSiteSignals(found.url)),
+                    ...social,
+                    website_source: 'ricerca_web',
+                    website_match: found.reason,
+                  }
+                  emit({ type: 'progress', place_id: place.place_id, message: `Sito trovato con ricerca web (non collegato a Google): ${place.name} → ${found.url}`, api_calls: apiCalls })
+                } else {
+                  signals = {
+                    ...signals,
+                    ...social,
+                    social_only: !!(social.social_fb || social.social_ig),
+                    site_candidates: unverified,
+                  }
+                }
+              } catch (e) {
+                emit({ type: 'error', place_id: place.place_id, error: `Ricerca web fallita per ${place.name}: ${e instanceof Error ? e.message : String(e)}`, api_calls: apiCalls })
+              }
+            }
           }
 
           // PageSpeed (solo se c'è sito, attivato dal toggle, con throttle 500ms)

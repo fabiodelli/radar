@@ -28,6 +28,7 @@ export function ScreeningRunner() {
   const [comuni, setComuni] = useState<string[]>([])
   const [threshold, setThreshold] = useState(2)
   const [includePageSpeed, setIncludePageSpeed] = useState(false)
+  const [includeWebSearch, setIncludeWebSearch] = useState(true)
   const [categoriaCustom, setCategoriaCustom] = useState('')
   const [running, setRunning] = useState(false)
   const [done, setDone] = useState(false)
@@ -75,7 +76,7 @@ export function ScreeningRunner() {
     setApiCalls(0)
     setStats(null)
 
-    const body: ScreeningQuery = { categorie, comuni, threshold, includePageSpeed }
+    const body: ScreeningQuery = { categorie, comuni, threshold, includePageSpeed, includeWebSearch }
 
     const ac = new AbortController()
     abortRef.current = ac
@@ -224,6 +225,23 @@ export function ScreeningRunner() {
           </label>
           <p className="text-xs text-gray-400 mt-0.5 ml-6">
             Misura velocità/SEO di ogni sito. Più lento e costoso (una chiamata API in più per sito): tienilo spento per i giri ampi, accendilo per liste corte.
+          </p>
+        </div>
+
+        {/* Toggle ricerca web */}
+        <div>
+          <label className="flex items-center gap-2 text-sm font-medium text-gray-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={includeWebSearch}
+              onChange={e => setIncludeWebSearch(e.target.checked)}
+              className="h-4 w-4 rounded border-gray-300"
+            />
+            Cerca sul web il sito di chi non ce l&apos;ha su Google
+          </label>
+          <p className="text-xs text-gray-400 mt-0.5 ml-6">
+            Molte attività hanno un sito non collegato alla scheda Google. Radar lo cerca con Claude e lo accetta solo se
+            sul sito ritrova il telefono o nome + comune. Circa 4 centesimi per attività senza sito.
           </p>
         </div>
 

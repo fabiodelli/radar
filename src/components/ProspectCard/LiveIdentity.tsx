@@ -6,9 +6,11 @@ import type { LivePlaceData } from '@/types/google'
 interface LiveIdentityProps {
   placeId: string
   onLoad?: (data: LivePlaceData) => void
+  // URL verificata dallo screening: se presente si apre questa invece di quella di Google
+  siteHref?: string | null
 }
 
-export function LiveIdentity({ placeId, onLoad }: LiveIdentityProps) {
+export function LiveIdentity({ placeId, onLoad, siteHref }: LiveIdentityProps) {
   const [data, setData] = useState<LivePlaceData | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -59,7 +61,7 @@ export function LiveIdentity({ placeId, onLoad }: LiveIdentityProps) {
           <a href={`tel:${data.phone}`} className="text-blue-700 hover:underline">{data.phone}</a>
         )}
         {data.website && (
-          <a href={data.website} target="_blank" rel="noopener noreferrer" className="text-blue-700 hover:underline truncate max-w-xs">
+          <a href={siteHref ?? data.website} target="_blank" rel="noopener noreferrer" className="text-blue-700 hover:underline truncate max-w-xs">
             {data.website}
           </a>
         )}
